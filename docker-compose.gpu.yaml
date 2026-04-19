@@ -1,0 +1,47 @@
+services:
+  whisper-asr-webservice-gpu:
+    container_name: whisper-asr-webservice-gpu
+    restart: unless-stopped
+    image: onerahmet/openai-whisper-asr-webservice:latest-gpu
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    environment:
+      - ASR_MODEL=large-v3-turbo
+      - ASR_ENGINE=faster_whisper
+      - ASR_DEVICE=gpu
+      - ASR_QUANTIZATION=float16
+      - MODEL_IDLE_TIMEOUT=600
+      # - HF_TOKEN=<your_huggingface_token_here> # to download models from Hugging Face if not already cached
+    #ports: # uncomment to expose the ASR service port to the host machine
+    #  - "9000:9000"
+    volumes:
+      - openai-whisper-asr-webservice-app:/app/app
+      - cache-openai-whisper-asr-webservice:/root/.cache # models cache to not re-download models on every container restart
+
+  go-asr-telegram-transcriber:
+    container_name: go-asr-telegram-transcriber
+    restart: unless-stopped
+    build: # build from local docker file
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      - TELEGRAM_BOT_TOKEN=123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZ # replace with your actual Telegram bot token
+      - ALLOWED_USER_IDS=123456789,987654321 # replace with actual Telegram user IDs allowed to use the bot, separated by commas
+      - ASR_URL=http://whisper-asr-webservice-cpu:9000
+      - ASR_LANGUAGE=auto
+      - ASR_ENGINE=faster_whisper
+      - ASR_TIMEOUT=300
+      - ASR_RETRIES=3
+      - FFMPEG_BITRATE=64k
+      - FFMPEG_SAMPLERATE=16000
+      - TEMP_DIR=/tmp
+      - EST_FACTOR=0.3
+
+volumes:
+  cache-openai-whisper-asr-webservice:
+  openai-whisper-asr-webservice-app:
