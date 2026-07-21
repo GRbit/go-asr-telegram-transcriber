@@ -23,37 +23,29 @@ Re-encoding/transcription: 1.20s/13.41s
 Total: 14.83s
 ```
 
-## Prerequisites for running locally (not in docker)
-* `ffmpeg` for audio re-encoding before upload
-* A running [whisper-asr-webservice](https://github.com/ahmetoner/whisper-asr-webservice) for remote transcription
-(could be run locally or on a server with GPU, or use a hosted API service with compatible interface)
-
 ## Quick start
 
-Clone, configure, and build:
-```bash
-git clone https://github.com/grbit/go-asr-telegram-transcriber # clone the repo
-cd go-asr-telegram-transcriber                                 # change to the project directory
-go mod tidy                                                    # fetch dependencies
-```
+### Option 1: binary
 
-Configure (copy and edit the env example)
+Requires `ffmpeg` and a running
+[whisper-asr-webservice](https://github.com/ahmetoner/whisper-asr-webservice).
+
 ```bash
 cp .env.example .env
 $EDITOR .env          # set TELEGRAM_BOT_TOKEN, ASR_URL, ALLOWED_USER_IDS
+set -a && source .env && set +a
+go build -o go-asr-telegram-transcriber . && ./go-asr-telegram-transcriber
 ```
 
-Source env and run
-```bash
-set -a && source .env && set +a
-go run .
-```
+### Option 2: docker compose
 
-— or build a binary —
+Runs the bot together with a
+[whisper-asr-webservice](https://github.com/ahmetoner/whisper-asr-webservice)
+instance (CPU by default; use `docker-compose.gpu.yaml` for GPU).
+
 ```bash
-go build -o go-asr-telegram-transcriber .
-set -a && source .env && set +a
-./go-asr-telegram-transcriber
+$EDITOR docker-compose.yaml   # set TELEGRAM_BOT_TOKEN, ALLOWED_USER_IDS
+docker compose up -d --build
 ```
 
 ## Configuration
