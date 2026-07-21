@@ -12,18 +12,18 @@ endpoint. No local Whisper model supported.
 ## What it does
 
 1. Receives a voice message, video note, audio file, or video file.
-2. Sends the user an info message with **file duration, size, and estimated
-   response time** (learned from previous runs, see below).
+2. Sends the user an info message with file duration, size, and estimated
+   response time (learned from previous runs, see below).
 3. Re-encodes the audio to 16 kHz mono MP3 via `ffmpeg`.
 4. Uploads the re-encoded file to the remote ASR server (`POST /asr`).
-5. Returns the transcript followed by a **timing summary**:
+5. Returns the transcript followed by a timing summary:
 
 ```
 Re-encoding/transcription: 1.20s/13.41s
 Total: 14.83s
 ```
 
-## Prerequisites
+## Prerequisites for running locally (not in docker)
 * `ffmpeg` for audio re-encoding before upload
 * A running [whisper-asr-webservice](https://github.com/ahmetoner/whisper-asr-webservice) for remote transcription
 (could be run locally or on a server with GPU, or use a hosted API service with compatible interface)
@@ -84,41 +84,6 @@ to the timing log (JSONL, one object per line):
 {"time":"2026-07-21T14:02:11Z","audio_sec":143,"elapsed_sec":41.2}
 ```
 
-`audio_sec` is the audio length, `elapsed_sec` is the total response time
-(download + re-encoding + transcription). The bot loads the log once at
-startup, keeps the history in memory, and computes the factor as
-`sum(elapsed) / sum(audio)` over the last 100 records, so the estimate
-tracks your actual hardware and model speed. Until there is history, the
-static `EST_FACTOR` is used.
-
-The log file is best-effort: if it is missing or not accessible (e.g. a
-read-only filesystem), the bot still learns from transcriptions completed
-during the current run — the history is just lost on restart.
-
-The file is append-only, so several bot processes can safely share it
-(each process picks up the others' records when it starts).
-By default it lives in the XDG state directory
-(`~/.local/state/go-transcriber/timing_log.jsonl` unless `$XDG_STATE_HOME`
-is set); the bot creates the directory on first write, no root rights
-needed. Override the location with `TIMING_LOG_PATH`.
-
-In Docker the image runs as a non-root user (uid `1000` by default,
-override with the `APP_UID` build arg or an `APP_UID` variable in `.env`)
-and stores the log in `/var/lib/go-transcriber/timing_log.jsonl`; the
-compose files mount the named volume `transcriber-state` there so the
-history survives container rebuilds. The uid is pinned, so rebuilds and
-image updates keep the volume writable. If you change `APP_UID` (or are
-upgrading from an image that used an auto-allocated uid), fix the volume
-ownership once:
-
-```bash
-docker compose down
-docker volume rm <project>_transcriber-state   # drops timing history
-docker compose up -d --build
-# or, to keep the history, instead of removing the volume:
-docker run --rm -v <project>_transcriber-state:/data busybox chown -R 1000 /data
-```
-
 To reset the statistics (e.g. after moving to different hardware or a
 different Whisper model), simply delete the history file:
 
@@ -126,16 +91,4 @@ different Whisper model), simply delete the history file:
 rm ~/.local/state/go-transcriber/timing_log.jsonl
 # or, when running via docker compose:
 docker compose exec go-asr-telegram-transcriber rm /var/lib/go-transcriber/timing_log.jsonl
-```
-
-## File layout
-
-```
-.
-├── main.go       — bot initialisation, signal handling
-├── config.go     — configuration loading (env vars + token file)
-├── handler.go    — Telegram message routing, download, timing, replies
-├── asr.go        — ffmpeg re-encoding + remote ASR HTTP client
-├── history.go    — timing log (JSONL) + response-time estimation
-└── go.mod
 ```
