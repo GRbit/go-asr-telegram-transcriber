@@ -24,6 +24,18 @@ RUN apt-get update && apt-get install -y \
 # Copy the binary from the builder stage
 COPY --from=builder /go-asr-telegram-transcriber /usr/local/bin/go-asr-telegram-transcriber
 
+# Non-root user and a state directory for the timing log.
+# The chown carries over into a named volume on its first mount.
+RUN useradd --system --no-create-home transcriber \
+    && mkdir -p /var/lib/go-transcriber \
+    && chown transcriber /var/lib/go-transcriber
+
+# The non-root user has no writable home, so point the timing log at the
+# state directory (mount a volume there to persist it across recreations).
+ENV TIMING_LOG_PATH=/var/lib/go-transcriber/timing_log.jsonl
+
+USER transcriber
+
 # Set the working directory
 WORKDIR /app
 

@@ -24,20 +24,22 @@ type Config struct {
 	FFmpegSample string // e.g. "16000"
 
 	// Misc
-	TempDir   string
-	EstFactor float64 // estimated_minutes = (audio_seconds / 60) * EstFactor
+	TempDir       string
+	EstFactor     float64 // fallback factor when the timing log has no data yet
+	TimingLogPath string  // append-only log of (audio length, response time) records
 }
 
 func loadConfig() *Config {
 	cfg := &Config{
-		ASRURL:       envOr("ASR_URL", "http://localhost:9000"),
-		ASRLanguage:  envOr("ASR_LANGUAGE", "auto"),
-		ASREngine:    envOr("ASR_ENGINE", "faster_whisper"),
-		ASRTimeout:   envIntOr("ASR_TIMEOUT", 300),
-		ASRRetries:   envIntOr("ASR_RETRIES", 3),
-		FFmpegSample: envOr("FFMPEG_SAMPLERATE", "16000"),
-		TempDir:      envOr("TEMP_DIR", os.TempDir()),
-		EstFactor:    envFloatOr("EST_FACTOR", 0.3),
+		ASRURL:        envOr("ASR_URL", "http://localhost:9000"),
+		ASRLanguage:   envOr("ASR_LANGUAGE", "auto"),
+		ASREngine:     envOr("ASR_ENGINE", "faster_whisper"),
+		ASRTimeout:    envIntOr("ASR_TIMEOUT", 300),
+		ASRRetries:    envIntOr("ASR_RETRIES", 3),
+		FFmpegSample:  envOr("FFMPEG_SAMPLERATE", "16000"),
+		TempDir:       envOr("TEMP_DIR", os.TempDir()),
+		EstFactor:     envFloatOr("EST_FACTOR", 0.3),
+		TimingLogPath: envOr("TIMING_LOG_PATH", defaultTimingLogPath()),
 	}
 
 	cfg.BotToken = os.Getenv("TELEGRAM_BOT_TOKEN")

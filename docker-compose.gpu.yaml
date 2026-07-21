@@ -32,16 +32,19 @@ services:
     environment:
       - TELEGRAM_BOT_TOKEN=123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZ # replace with your actual Telegram bot token
       - ALLOWED_USER_IDS=123456789,987654321 # replace with actual Telegram user IDs allowed to use the bot, separated by commas
-      - ASR_URL=http://whisper-asr-webservice-cpu:9000
+      - ASR_URL=http://whisper-asr-webservice-gpu:9000
       - ASR_LANGUAGE=auto
       - ASR_ENGINE=faster_whisper
       - ASR_TIMEOUT=300
       - ASR_RETRIES=3
-      - FFMPEG_BITRATE=64k
       - FFMPEG_SAMPLERATE=16000
       - TEMP_DIR=/tmp
       - EST_FACTOR=0.3
+      - TIMING_LOG_PATH=/var/lib/go-transcriber/timing_log.jsonl
+    volumes:
+      - transcriber-state:/var/lib/go-transcriber # timing history for response-time estimates
 
 volumes:
   cache-openai-whisper-asr-webservice:
   openai-whisper-asr-webservice-app:
+  transcriber-state:

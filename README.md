@@ -6,17 +6,16 @@ endpoint. No local Whisper model supported.
 
 ## What it does
 
-1. Receive a voice message or audio file upload.
+1. Receives a voice message, video note, audio file, or video file.
 2. Sends the user an info message with **file duration, size, and estimated
-   transcription time**.
+   response time** (learned from previous runs, see below).
 3. Re-encodes the audio to 16 kHz mono MP3 via `ffmpeg`.
-4. Upload the re-encoded file to the remote ASR server (`POST /asr`).
+4. Uploads the re-encoded file to the remote ASR server (`POST /asr`).
 5. Returns the transcript followed by a **timing summary**:
 
 ```
-Time:
-total/re-encoding/transcription
-14.83s / 1.20s / 13.41s
+Re-encoding/transcription: 1.20s/13.41s
+Total: 14.83s
 ```
 
 ## Prerequisites
@@ -65,10 +64,46 @@ All settings are environment variables (see `.env.example`).
 | `ASR_ENGINE` | `faster_whisper` | `faster_whisper` \| `whisperx` \| `openai_whisper` |
 | `ASR_TIMEOUT` | `300` | Per-request timeout (seconds) |
 | `ASR_RETRIES` | `3` | Retry count with exponential back-off |
-| `FFMPEG_BITRATE` | `64k` | Output bitrate for re-encoding. |
-| `FFMPEG_SAMPLERATE` | `16000` | Output sample rate (Hz). Set to the same value as your Whisper ASR instance. |
+| `FFMPEG_SAMPLERATE` | `16000` | Output sample rate (Hz). Set to the same value as your Whisper ASR instance. Also selects the MP3 bitrate: 64k, or 128k for rates >= 24000 Hz |
 | `TEMP_DIR` | system temp | Directory for temporary files |
-| `EST_FACTOR` | `0.3` | `est_min = (dur_sec / 60) × factor` |
+| `EST_FACTOR` | `0.3` | Fallback estimate factor used until the timing log has data |
+| `TIMING_LOG_PATH` | `$XDG_STATE_HOME/go-transcriber/timing_log.jsonl` | Timing history used for response-time estimates (`$XDG_STATE_HOME` defaults to `~/.local/state`) |
+
+## Response time estimation
+
+The "Estimated response time" in the info message is learned from previous
+runs. After every successful transcription the bot appends one JSON record
+to the timing log (JSONL, one object per line):
+
+```json
+{"time":"2026-07-21T14:02:11Z","audio_sec":143,"elapsed_sec":41.2}
+```
+
+`audio_sec` is the audio length, `elapsed_sec` is the total response time
+(download + re-encoding + transcription). Before each estimate the bot
+re-reads the log and computes the factor as `sum(elapsed) / sum(audio)`
+over the last 100 records, so the estimate tracks your actual hardware and
+model speed. Until the log has data, the static `EST_FACTOR` is used.
+
+The file is append-only, so several bot processes can safely share it.
+By default it lives in the XDG state directory
+(`~/.local/state/go-transcriber/timing_log.jsonl` unless `$XDG_STATE_HOME`
+is set); the bot creates the directory on first write, no root rights
+needed. Override the location with `TIMING_LOG_PATH`.
+
+In Docker the image runs as a non-root user and stores the log in
+`/var/lib/go-transcriber/timing_log.jsonl`; the compose files mount the
+named volume `transcriber-state` there so the history survives container
+rebuilds.
+
+To reset the statistics (e.g. after moving to different hardware or a
+different Whisper model), simply delete the history file:
+
+```bash
+rm ~/.local/state/go-transcriber/timing_log.jsonl
+# or, when running via docker compose:
+docker compose exec go-asr-telegram-transcriber rm /var/lib/go-transcriber/timing_log.jsonl
+```
 
 ## File layout
 
@@ -78,5 +113,6 @@ All settings are environment variables (see `.env.example`).
 ├── config.go     — configuration loading (env vars + token file)
 ├── handler.go    — Telegram message routing, download, timing, replies
 ├── asr.go        — ffmpeg re-encoding + remote ASR HTTP client
+├── history.go    — timing log (JSONL) + response-time estimation
 └── go.mod
 ```
