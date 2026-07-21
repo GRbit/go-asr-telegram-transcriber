@@ -22,7 +22,9 @@ services:
     build: # build from local docker file
       context: .
       dockerfile: Dockerfile
-    image: localhost:5000/go-asr-telegram-transcriber:v0.1
+      args:
+        APP_UID: "${APP_UID:-1000}" # uid the bot runs as; match the host user for easy volume access
+    image: go-asr-telegram-transcriber
     environment:
       - TELEGRAM_BOT_TOKEN=123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZ # replace with your actual Telegram bot token
       - ALLOWED_USER_IDS=123456789,987654321 # replace with actual Telegram user IDs allowed to use the bot, separated by commas

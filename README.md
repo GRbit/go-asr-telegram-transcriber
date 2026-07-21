@@ -91,10 +91,22 @@ By default it lives in the XDG state directory
 is set); the bot creates the directory on first write, no root rights
 needed. Override the location with `TIMING_LOG_PATH`.
 
-In Docker the image runs as a non-root user and stores the log in
-`/var/lib/go-transcriber/timing_log.jsonl`; the compose files mount the
-named volume `transcriber-state` there so the history survives container
-rebuilds.
+In Docker the image runs as a non-root user (uid `1000` by default,
+override with the `APP_UID` build arg or an `APP_UID` variable in `.env`)
+and stores the log in `/var/lib/go-transcriber/timing_log.jsonl`; the
+compose files mount the named volume `transcriber-state` there so the
+history survives container rebuilds. The uid is pinned, so rebuilds and
+image updates keep the volume writable. If you change `APP_UID` (or are
+upgrading from an image that used an auto-allocated uid), fix the volume
+ownership once:
+
+```bash
+docker compose down
+docker volume rm <project>_transcriber-state   # drops timing history
+docker compose up -d --build
+# or, to keep the history, instead of removing the volume:
+docker run --rm -v <project>_transcriber-state:/data busybox chown -R 1000 /data
+```
 
 To reset the statistics (e.g. after moving to different hardware or a
 different Whisper model), simply delete the history file:

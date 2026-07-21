@@ -26,7 +26,11 @@ COPY --from=builder /go-asr-telegram-transcriber /usr/local/bin/go-asr-telegram-
 
 # Non-root user and a state directory for the timing log.
 # The chown carries over into a named volume on its first mount.
-RUN useradd --system --no-create-home transcriber \
+# APP_UID is pinned via build arg (not auto-allocated) so rebuilds always
+# produce the same uid and existing volume files stay writable; default 1000
+# matches the first regular user on most hosts.
+ARG APP_UID=1000
+RUN useradd --uid ${APP_UID} --no-create-home transcriber \
     && mkdir -p /var/lib/go-transcriber \
     && chown transcriber /var/lib/go-transcriber
 
