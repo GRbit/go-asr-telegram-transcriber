@@ -1,4 +1,9 @@
-# whisper-tg-bot
+# go-asr-telegram-transcriber
+
++[![Go Reference](https://pkg.go.dev/badge/github.com/grbit/go-asr-telegram-transcriber.svg)](https://pkg.go.dev/github.com/grbit/go-asr-telegram-transcriber)
++[![Go Report Card](https://goreportcard.com/badge/github.com/grbit/go-asr-telegram-transcriber)](https://goreportcard.com/report/github.com/grbit/go-asr-telegram-transcriber)
++[![Go Version](https://img.shields.io/github/go-mod/go-version/GRbit/go-asr-telegram-transcriber)](go.mod)
++[![License: AGPL-3.0](https://img.shields.io/github/license/GRbit/go-asr-telegram-transcriber)](LICENSE)
 
 A minimal Telegram bot that transcribes voice messages and audio files via a
 remote [whisper-asr-webservice](https://github.com/ahmetoner/whisper-asr-webservice)
@@ -46,9 +51,9 @@ go run .
 
 — or build a binary —
 ```bash
-go build -o whisper-tg-bot .
+go build -o go-asr-telegram-transcriber .
 set -a && source .env && set +a
-./whisper-tg-bot
+./go-asr-telegram-transcriber
 ```
 
 ## Configuration

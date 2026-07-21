@@ -27,6 +27,7 @@ type Config struct {
 	TempDir       string
 	EstFactor     float64 // fallback factor when the timing log has no data yet
 	TimingLogPath string  // append-only log of (audio length, response time) records
+	LogLevel      string  // zerolog level name; "debug" includes full message payloads
 }
 
 func loadConfig() *Config {
@@ -40,6 +41,7 @@ func loadConfig() *Config {
 		TempDir:       envOr("TEMP_DIR", os.TempDir()),
 		EstFactor:     envFloatOr("EST_FACTOR", 0.3),
 		TimingLogPath: envOr("TIMING_LOG_PATH", defaultTimingLogPath()),
+		LogLevel:      envOr("LOG_LEVEL", "info"),
 	}
 
 	cfg.BotToken = os.Getenv("TELEGRAM_BOT_TOKEN")

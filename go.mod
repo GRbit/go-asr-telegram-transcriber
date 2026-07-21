@@ -1,4 +1,4 @@
-module github.com/example/whisper-tg-bot
+module github.com/grbit/go-asr-telegram-transcriber
 
 go 1.26
 
