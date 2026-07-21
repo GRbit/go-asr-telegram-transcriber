@@ -18,11 +18,15 @@ import (
 
 // Handler holds a reference to Config and implements the bot message handler.
 type Handler struct {
-	cfg *Config
+	cfg     *Config
+	timings *timingStore
 }
 
 func newHandler(cfg *Config) *Handler {
-	return &Handler{cfg: cfg}
+	return &Handler{
+		cfg:     cfg,
+		timings: newTimingStore(cfg.TimingLogPath, cfg.EstFactor),
+	}
 }
 
 // audioMeta captures the fields we need regardless of voice vs. audio message type.
@@ -145,32 +149,16 @@ func (h *Handler) handle(ctx context.Context, b *bot.Bot, update *models.Update)
 	sendLong(ctx, b, msg.Chat.ID, transcript)
 
 	if meta.durationSec > 0 {
-		if err := appendTiming(h.cfg.TimingLogPath, meta.durationSec, totalDur); err != nil {
-			lg.Warn().Err(err).Str("path", h.cfg.TimingLogPath).Msg("failed to record timing")
-		}
+		h.timings.add(meta.durationSec, totalDur)
 	}
 
 	sendHTML(ctx, b, msg.Chat.ID, buildTimingSummaryMessage(totalDur, recodeDur, asrDur))
 }
 
-// estFactor returns the elapsed/audio ratio learned from the timing log,
-// falling back to the static cfg.EstFactor when there is no history yet.
-// The log is re-read on every call so records appended by other transcriber
-// processes are picked up immediately; the file stays tiny, so this is cheap.
-func (h *Handler) estFactor() float64 {
-	records, err := loadTimings(h.cfg.TimingLogPath)
-	if err != nil {
-		lg.Warn().Err(err).Str("path", h.cfg.TimingLogPath).
-			Msg("failed to load timing log, using static estimate factor")
-		return h.cfg.EstFactor
-	}
-	factor := estimateFactor(records, h.cfg.EstFactor)
-	lg.Debug().Float64("factor", factor).Int("records", len(records)).Msg("estimate factor computed")
-	return factor
-}
-
 func (h *Handler) buildInfoMessage(m audioMeta) string {
-	estSec := float64(m.durationSec) * h.estFactor()
+	factor := h.timings.factor()
+	lg.Debug().Float64("factor", factor).Msg("estimate factor computed")
+	estSec := float64(m.durationSec) * factor
 	var estStr string
 	if estSec < 60 {
 		estStr = fmt.Sprintf("~%.0f sec", estSec)

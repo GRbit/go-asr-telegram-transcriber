@@ -80,12 +80,18 @@ to the timing log (JSONL, one object per line):
 ```
 
 `audio_sec` is the audio length, `elapsed_sec` is the total response time
-(download + re-encoding + transcription). Before each estimate the bot
-re-reads the log and computes the factor as `sum(elapsed) / sum(audio)`
-over the last 100 records, so the estimate tracks your actual hardware and
-model speed. Until the log has data, the static `EST_FACTOR` is used.
+(download + re-encoding + transcription). The bot loads the log once at
+startup, keeps the history in memory, and computes the factor as
+`sum(elapsed) / sum(audio)` over the last 100 records, so the estimate
+tracks your actual hardware and model speed. Until there is history, the
+static `EST_FACTOR` is used.
 
-The file is append-only, so several bot processes can safely share it.
+The log file is best-effort: if it is missing or not accessible (e.g. a
+read-only filesystem), the bot still learns from transcriptions completed
+during the current run — the history is just lost on restart.
+
+The file is append-only, so several bot processes can safely share it
+(each process picks up the others' records when it starts).
 By default it lives in the XDG state directory
 (`~/.local/state/go-transcriber/timing_log.jsonl` unless `$XDG_STATE_HOME`
 is set); the bot creates the directory on first write, no root rights

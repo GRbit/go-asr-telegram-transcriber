@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -13,11 +14,14 @@ import (
 func TestAppendAndLoadTimings(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "timings.log")
 
-	if err := appendTiming(path, 120, 36*time.Second); err != nil {
-		t.Fatalf("appendTiming: %v", err)
+	recs := []timingRecord{
+		{Time: "2026-07-21T10:00:00Z", AudioSec: 120, ElapsedSec: 36},
+		{Time: "2026-07-21T10:01:00Z", AudioSec: 60, ElapsedSec: 20},
 	}
-	if err := appendTiming(path, 60, 20*time.Second); err != nil {
-		t.Fatalf("appendTiming: %v", err)
+	for _, rec := range recs {
+		if err := appendTiming(path, rec); err != nil {
+			t.Fatalf("appendTiming: %v", err)
+		}
 	}
 
 	// Every line on disk must be a standalone JSON object (JSONL).
@@ -83,6 +87,81 @@ func TestLoadTimingsSkipsMalformedLines(t *testing.T) {
 	}
 	if records[0].AudioSec != 100 || records[0].ElapsedSec != 30 {
 		t.Errorf("record = %+v, want audio=100 elapsed=30", records[0])
+	}
+}
+
+func TestTimingStoreLoadsExistingHistory(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "timings.jsonl")
+	line := `{"time":"2026-07-21T10:00:00Z","audio_sec":100,"elapsed_sec":50}` + "\n"
+	if err := os.WriteFile(path, []byte(line), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	s := newTimingStore(path, 0.3)
+	if got := s.factor(); math.Abs(got-0.5) > 1e-9 {
+		t.Errorf("factor after load = %v, want 0.5", got)
+	}
+}
+
+func TestTimingStorePersistsAcrossRuns(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "timings.jsonl")
+
+	s1 := newTimingStore(path, 0.3)
+	s1.add(100, 25*time.Second)
+
+	// A second store simulates a new process run loading the same file.
+	s2 := newTimingStore(path, 0.3)
+	if got := s2.factor(); math.Abs(got-0.25) > 1e-9 {
+		t.Errorf("factor in new run = %v, want 0.25", got)
+	}
+}
+
+func TestTimingStoreWorksWithoutFilesystem(t *testing.T) {
+	// A path whose parent is a regular file: both loading and persisting
+	// fail with ENOTDIR, which is the "no filesystem access" scenario.
+	blocker := filepath.Join(t.TempDir(), "blocker")
+	if err := os.WriteFile(blocker, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(blocker, "timings.jsonl")
+
+	s := newTimingStore(path, 0.3)
+	if got := s.factor(); got != 0.3 {
+		t.Errorf("factor with no history = %v, want fallback 0.3", got)
+	}
+
+	// Records must still accumulate in memory and drive estimates.
+	s.add(100, 50*time.Second)
+	if got := s.factor(); math.Abs(got-0.5) > 1e-9 {
+		t.Errorf("factor after in-memory add = %v, want 0.5", got)
+	}
+	s.add(100, 150*time.Second)
+	if got := s.factor(); math.Abs(got-1.0) > 1e-9 {
+		t.Errorf("factor after second add = %v, want 1.0", got)
+	}
+}
+
+func TestTimingStoreConcurrentAccess(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "timings.jsonl")
+	s := newTimingStore(path, 0.3)
+
+	// Concurrent adds and reads; the -race detector guards correctness.
+	var wg sync.WaitGroup
+	for i := 0; i < 10; i++ {
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			s.add(60, 20*time.Second)
+		}()
+		go func() {
+			defer wg.Done()
+			_ = s.factor()
+		}()
+	}
+	wg.Wait()
+
+	if got := s.factor(); math.Abs(got-20.0/60.0) > 1e-9 {
+		t.Errorf("factor after concurrent adds = %v, want %v", got, 20.0/60.0)
 	}
 }
 

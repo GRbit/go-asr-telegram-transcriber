@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 )
 
@@ -30,6 +31,61 @@ func defaultTimingLogPath() string {
 	return filepath.Join(stateDir, "go-transcriber", "timing_log.jsonl")
 }
 
+// timingStore keeps timing history in memory and mirrors it to the log
+// file on disk. The file is best-effort in both directions: if it cannot
+// be read at startup or written later (missing, no access, read-only
+// filesystem), estimates still work from the records gathered in memory
+// during the current run.
+type timingStore struct {
+	mu       sync.Mutex
+	path     string
+	fallback float64
+	records  []timingRecord
+}
+
+// newTimingStore loads existing history from path. Any load failure is
+// logged and the store starts empty — it never fails.
+func newTimingStore(path string, fallback float64) *timingStore {
+	records, err := loadTimings(path)
+	if err != nil {
+		lg.Warn().Err(err).Str("path", path).
+			Msg("cannot load timing history, starting with in-memory history only")
+	}
+	return &timingStore{path: path, fallback: fallback, records: records}
+}
+
+// add records one completed transcription in memory and tries to persist
+// it to the log file. Persistence failures are logged, not returned: the
+// in-memory record is already saved and estimates keep working.
+func (s *timingStore) add(audioSec int, elapsed time.Duration) {
+	rec := timingRecord{
+		Time:       time.Now().UTC().Format(time.RFC3339),
+		AudioSec:   float64(audioSec),
+		ElapsedSec: elapsed.Seconds(),
+	}
+
+	s.mu.Lock()
+	s.records = append(s.records, rec)
+	// Only the last maxTimingRecords matter for estimates; keep memory bounded.
+	if len(s.records) > maxTimingRecords {
+		s.records = s.records[len(s.records)-maxTimingRecords:]
+	}
+	s.mu.Unlock()
+
+	if err := appendTiming(s.path, rec); err != nil {
+		lg.Warn().Err(err).Str("path", s.path).
+			Msg("failed to persist timing record, keeping it in memory only")
+	}
+}
+
+// factor returns the current estimate factor from in-memory history,
+// falling back to the configured static factor when there is none.
+func (s *timingStore) factor() float64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return estimateFactor(s.records, s.fallback)
+}
+
 // timingRecord is one completed transcription: how long the audio was and
 // how long the full response took. Serialized as one JSON object per line
 // (JSONL) in the timing log.
@@ -42,7 +98,7 @@ type timingRecord struct {
 // appendTiming writes one JSON record to the timing log. The file is
 // append-only, one record per line (JSONL), so several transcriber
 // processes can share it safely.
-func appendTiming(path string, audioSec int, elapsed time.Duration) error {
+func appendTiming(path string, rec timingRecord) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return fmt.Errorf("create timing log dir: %w", err)
 	}
@@ -53,11 +109,7 @@ func appendTiming(path string, audioSec int, elapsed time.Duration) error {
 	}
 	defer f.Close()
 
-	line, err := json.Marshal(timingRecord{
-		Time:       time.Now().UTC().Format(time.RFC3339),
-		AudioSec:   float64(audioSec),
-		ElapsedSec: elapsed.Seconds(),
-	})
+	line, err := json.Marshal(rec)
 	if err != nil {
 		return fmt.Errorf("marshal timing record: %w", err)
 	}
@@ -65,8 +117,8 @@ func appendTiming(path string, audioSec int, elapsed time.Duration) error {
 		return fmt.Errorf("write timing log: %w", err)
 	}
 
-	lg.Debug().Str("path", path).Int("audio_sec", audioSec).
-		Float64("elapsed_sec", elapsed.Seconds()).Msg("timing record appended")
+	lg.Debug().Str("path", path).Float64("audio_sec", rec.AudioSec).
+		Float64("elapsed_sec", rec.ElapsedSec).Msg("timing record appended")
 
 	return nil
 }
